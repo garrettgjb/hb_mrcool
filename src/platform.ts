@@ -18,6 +18,12 @@ interface MrCoolCieloConfig extends PlatformConfig {
   macAddress?: string;
   /** Off by default - a Dry Mode switch is easy to trigger by accident (Siri, a misplaced tap), and unlike Heat/Cool/Auto there's no separate confirmation step. */
   exposeDryMode?: boolean;
+  /**
+   * MAC of a Cielo wall thermostat (e.g. a Mini-stat) whose room reading is shown as the current
+   * temperature of the other units. The air handler's own sensor reads hot (it sits in its own
+   * warm air), which made HomeKit show 80+°F in a 74°F room.
+   */
+  roomTemperatureFrom?: string;
 }
 
 export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
@@ -57,9 +63,17 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
     const tokenStoragePath = path.join(this.api.user.storagePath(), 'mrcool-cielo-tokens.json');
     this.cielo = new CieloApi(this.log, config.email, config.password, tokenStoragePath);
 
+    const sensorMac = config.roomTemperatureFrom ? normalizeMac(config.roomTemperatureFrom) : undefined;
     this.cielo.on('state-update', (device: CieloDevice) => {
       const thermostat = this.thermostats.get(device.macAddress);
       thermostat?.updateFromDevice(device);
+      if (device.macAddress === sensorMac) {
+        for (const [mac, t] of this.thermostats) {
+          if (mac !== sensorMac) {
+            t.refreshCurrentTemperature();
+          }
+        }
+      }
     });
 
     await this.cielo.start();
@@ -112,6 +126,10 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     }
 
+    const sensorMac = this.config.roomTemperatureFrom ? normalizeMac(this.config.roomTemperatureFrom) : undefined;
+    const roomSensor = sensorMac && sensorMac !== device.macAddress
+      ? () => this.cielo!.getDevice(sensorMac)
+      : undefined;
     const thermostat = new ThermostatAccessory(
       this,
       accessory,
@@ -119,6 +137,7 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
       device,
       device.deviceName,
       exposeDryMode,
+      roomSensor,
     );
     this.thermostats.set(device.macAddress, thermostat);
   }

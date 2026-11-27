@@ -64,9 +64,17 @@ class MrCoolCieloPlatform {
     async startCielo(config) {
         const tokenStoragePath = path.join(this.api.user.storagePath(), 'mrcool-cielo-tokens.json');
         this.cielo = new cieloApi_1.CieloApi(this.log, config.email, config.password, tokenStoragePath);
+        const sensorMac = config.roomTemperatureFrom ? (0, cieloApi_1.normalizeMac)(config.roomTemperatureFrom) : undefined;
         this.cielo.on('state-update', (device) => {
             const thermostat = this.thermostats.get(device.macAddress);
             thermostat?.updateFromDevice(device);
+            if (device.macAddress === sensorMac) {
+                for (const [mac, t] of this.thermostats) {
+                    if (mac !== sensorMac) {
+                        t.refreshCurrentTemperature();
+                    }
+                }
+            }
         });
         await this.cielo.start();
         const devices = this.cielo.getAllDevices();
@@ -105,7 +113,11 @@ class MrCoolCieloPlatform {
             accessory.context.device = device;
             this.api.registerPlatformAccessories(settings_1.PLUGIN_NAME, settings_1.PLATFORM_NAME, [accessory]);
         }
-        const thermostat = new thermostatAccessory_1.ThermostatAccessory(this, accessory, this.cielo, device, device.deviceName, exposeDryMode);
+        const sensorMac = this.config.roomTemperatureFrom ? (0, cieloApi_1.normalizeMac)(this.config.roomTemperatureFrom) : undefined;
+        const roomSensor = sensorMac && sensorMac !== device.macAddress
+            ? () => this.cielo.getDevice(sensorMac)
+            : undefined;
+        const thermostat = new thermostatAccessory_1.ThermostatAccessory(this, accessory, this.cielo, device, device.deviceName, exposeDryMode, roomSensor);
         this.thermostats.set(device.macAddress, thermostat);
     }
 }

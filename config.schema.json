@@ -33,6 +33,11 @@
         "type": "boolean",
         "default": false,
         "description": "Off by default. A Dry Mode switch is easy to trigger by accident (a misplaced tap, a Siri misfire) and, unlike Heat/Cool/Auto, there's no separate confirmation step - turn this on only if you actually want to use dehumidify mode from HomeKit."
+      },
+      "roomTemperatureFrom": {
+        "title": "Room temperature from (MAC)",
+        "type": "string",
+        "description": "Optional. MAC of a Cielo wall thermostat (e.g. a Mini-stat) whose reading is shown as the current temperature of the other units, instead of the air handler's own sensor, which reads hot."
       }
     }
   }
