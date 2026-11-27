@@ -38,6 +38,21 @@
         "title": "Room temperature from (MAC)",
         "type": "string",
         "description": "Optional. MAC of a Cielo wall thermostat (e.g. a Mini-stat) whose reading is shown as the current temperature of the other units, instead of the air handler's own sensor, which reads hot."
+      },
+      "changeLogUrl": {
+        "title": "Change log URL",
+        "type": "string",
+        "description": "Optional. Each HomeKit command is POSTed here (with the sending device) so a site can show who changed the unit."
+      },
+      "changeLogToken": {
+        "title": "Change log token",
+        "type": "string",
+        "description": "Bearer token for the change log URL."
+      },
+      "lanDnsServer": {
+        "title": "Home network DNS server",
+        "type": "string",
+        "description": "Optional. The router's address, used to look up the name of the device that sent a HomeKit command (e.g. 192.168.1.1)."
       }
     }
   }

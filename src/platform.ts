@@ -8,6 +8,7 @@ import type {
   Service,
 } from 'homebridge';
 import * as path from 'path';
+import { Resolver } from 'dns/promises';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { CieloApi, CieloDevice, normalizeMac } from './cieloApi';
 import { ThermostatAccessory } from './thermostatAccessory';
@@ -24,6 +25,11 @@ interface MrCoolCieloConfig extends PlatformConfig {
    * warm air), which made HomeKit show 80+°F in a 74°F room.
    */
   roomTemperatureFrom?: string;
+  /** Where to report each HomeKit command (gbanker's POST /api/mrcool/homekit), so the site's change log can say which HomeKit device made it. */
+  changeLogUrl?: string;
+  changeLogToken?: string;
+  /** DNS server that knows the home network's device names (the router), to name the device that sent a command. */
+  lanDnsServer?: string;
 }
 
 export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
@@ -33,6 +39,7 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
   private readonly cachedAccessories: PlatformAccessory[] = [];
   private readonly thermostats = new Map<string, ThermostatAccessory>();
   private cielo?: CieloApi;
+  private readonly names = new Map<string, { name: string; at: number }>();
 
   constructor(
     public readonly log: Logging,
@@ -52,6 +59,55 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
         this.log.error('Failed to start Cielo integration: %s', err);
       });
     });
+  }
+
+  /**
+   * Report a HomeKit command to the change log (config changeLogUrl), with the sending device's
+   * name on the home network when the router knows it. Fire-and-forget: never delays or fails
+   * the command itself.
+   */
+  reportHomeKitCommand(device: CieloDevice, field: string, value: string | number | boolean, ip?: string): void {
+    const url = this.config.changeLogUrl;
+    if (!url || !this.config.changeLogToken) {
+      return;
+    }
+    (async () => {
+      const name = ip ? await this.deviceName(ip) : undefined;
+      const from = ip ? (name ? `${name}, ${ip}` : ip) : 'unknown device';
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json',
+          authorization: `Bearer ${this.config.changeLogToken}`,
+        },
+        body: JSON.stringify({ mac: device.macAddress, unit: device.deviceName, field, value, from }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        this.log.warn('Change log refused the report: HTTP %s', res.status);
+      }
+    })().catch((err) => this.log.warn('Could not report the change to the change log: %s', err));
+  }
+
+  /** The device's name from the router's DNS (e.g. "Garretts-iPhone"), cached for 10 minutes. */
+  private async deviceName(ip: string): Promise<string | undefined> {
+    const hit = this.names.get(ip);
+    if (hit && Date.now() - hit.at < 600_000) {
+      return hit.name || undefined;
+    }
+    let name = '';
+    if (this.config.lanDnsServer) {
+      try {
+        const r = new Resolver({ timeout: 2000, tries: 1 });
+        r.setServers([this.config.lanDnsServer]);
+        name = ((await r.reverse(ip))[0] || '').replace(/\.(localdomain|lan|local|home)$/i, '');
+      } catch {
+        // no name on record: the address alone
+      }
+    }
+    this.names.set(ip, { name, at: Date.now() });
+    return name || undefined;
   }
 
   /** Homebridge calls this for every cached accessory before didFinishLaunching. */

@@ -96,6 +96,7 @@ class ThermostatAccessory {
                 .onGet(() => this.device.latestAction.power === 'on' && this.device.latestAction.mode === 'dry')
                 .onSet((value, _ctx, conn) => {
                 this.platform.log.info('[%s] HomeKit requested Dry Mode=%s %s', this.displayName, value, from(conn));
+                this.report(value ? 'mode' : 'power', value ? 'dry' : false, conn);
                 if (value) {
                     this.cielo.setMode(this.device, 'dry');
                 }
@@ -143,6 +144,7 @@ class ThermostatAccessory {
     setActive(value, conn) {
         const { Characteristic } = this.platform;
         this.platform.log.info('[%s] HomeKit requested Active=%s %s', this.displayName, value, from(conn));
+        this.report('power', value === Characteristic.Active.ACTIVE, conn);
         // Cielo's actionControl always echoes the currently cached mode/temp/fan
         // alongside a power change, so turning back on naturally resumes the
         // last operating mode rather than requiring an explicit "default mode".
@@ -179,6 +181,7 @@ class ThermostatAccessory {
     setTargetState(value, conn) {
         const { Characteristic } = this.platform;
         this.platform.log.info('[%s] HomeKit requested TargetHeaterCoolerState=%s %s', this.displayName, value, from(conn));
+        this.report('mode', value === Characteristic.TargetHeaterCoolerState.HEAT ? 'heat' : value === Characteristic.TargetHeaterCoolerState.COOL ? 'cool' : 'auto', conn);
         if (value === Characteristic.TargetHeaterCoolerState.HEAT) {
             this.cielo.setMode(this.device, 'heat');
         }
@@ -213,6 +216,10 @@ class ThermostatAccessory {
         const raw = Number(this.device.latEnv.temp) || 0;
         return this.isDeviceFahrenheit() ? fahrenheitToCelsius(raw) : raw;
     }
+    report(field, value, conn) {
+        const ip = conn?.remoteAddress?.replace(/^::ffff:/, '');
+        this.platform.reportHomeKitCommand(this.device, field, value, ip);
+    }
     /** Re-publish the current temperature (the room sensor sent a new reading). */
     refreshCurrentTemperature() {
         this.heaterCoolerService.updateCharacteristic(this.platform.Characteristic.CurrentTemperature, this.getCurrentTemperature());
@@ -227,6 +234,7 @@ class ThermostatAccessory {
             ? Math.round(celsiusToFahrenheit(celsius))
             : Math.round(celsius);
         this.platform.log.info('[%s] HomeKit requested target temperature %s°C -> %s%s %s', this.displayName, celsius, deviceUnitTemp, this.isDeviceFahrenheit() ? 'F' : 'C', from(conn));
+        this.report('temp', deviceUnitTemp, conn);
         this.cielo.setTemperature(this.device, deviceUnitTemp);
     }
     // -- Fan speed -------------------------------------------------------------
@@ -238,6 +246,7 @@ class ThermostatAccessory {
         const step = Math.min(4, Math.max(1, Math.ceil(value / 25)));
         const speed = FAN_SPEED_ORDER[step - 1];
         this.platform.log.info('[%s] HomeKit requested RotationSpeed=%s -> %s %s', this.displayName, value, speed, from(conn));
+        this.report('fanspeed', speed, conn);
         this.cielo.setFanSpeed(this.device, speed);
     }
     // -- Swing -------------------------------------------------------------
@@ -259,6 +268,7 @@ class ThermostatAccessory {
         const { Characteristic } = this.platform;
         const swing = value === Characteristic.SwingMode.SWING_ENABLED ? 'auto' : this.swingOffValue();
         this.platform.log.info('[%s] HomeKit requested SwingMode=%s -> %s %s', this.displayName, value, swing, from(conn));
+        this.report('swing', swing, conn);
         this.cielo.setSwing(this.device, swing);
     }
 }

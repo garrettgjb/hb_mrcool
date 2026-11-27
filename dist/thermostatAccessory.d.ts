@@ -27,6 +27,7 @@ export declare class ThermostatAccessory {
     private isDeviceFahrenheit;
     private temperatureProps;
     private getCurrentTemperature;
+    private report;
     /** Re-publish the current temperature (the room sensor sent a new reading). */
     refreshCurrentTemperature(): void;
     private getTargetTemperature;
