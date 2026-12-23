@@ -63,7 +63,7 @@ class CieloApi extends events_1.EventEmitter {
         this.watchdogTimer = null;
         this.tokenCheckTimer = null;
         this.lastMessageAtMs = 0;
-        this.lastSentTsSec = 0;
+        this.lastSentTsSec = new Map();
     }
     async start() {
         if (!(await this.tryPersistedTokens())) {
@@ -88,6 +88,19 @@ class CieloApi extends events_1.EventEmitter {
     }
     getAllDevices() {
         return Array.from(this.devices.values());
+    }
+    /**
+     * The devices a change to this one should go to, in order. A wall thermostat and the air
+     * handler it runs are kept on the same settings, the thermostat first: it passes its own
+     * settings on to the air handler, so it must have the new ones before that happens. Any other
+     * mix of devices (several of a kind, or no pair) is just the one asked for.
+     */
+    linked(device) {
+        const all = this.getAllDevices();
+        const stats = all.filter((d) => d.deviceType === 'BREEZ-MAX');
+        const handlers = all.filter((d) => d.deviceType === 'BREEZ-I');
+        const pair = [...stats, ...handlers];
+        return stats.length === 1 && handlers.length === 1 && pair.includes(device) ? pair : [device];
     }
     // ---------------------------------------------------------------------
     // Auth
@@ -245,6 +258,7 @@ class CieloApi extends events_1.EventEmitter {
                 applianceId: raw.applianceId,
                 applianceType: raw.applianceType,
                 fwVersion: raw.fwVersion,
+                deviceType: String(raw.deviceType ?? '').toUpperCase(),
                 deviceTypeVersion: raw.deviceTypeVersion,
                 connectionSource: raw.connectionSource,
                 deviceStatus: raw.deviceStatus,
@@ -407,12 +421,10 @@ class CieloApi extends events_1.EventEmitter {
     // ---------------------------------------------------------------------
     // Commands
     // ---------------------------------------------------------------------
-    nextTs() {
-        let ts = nowSec();
-        if (ts === this.lastSentTsSec) {
-            ts += 1;
-        }
-        this.lastSentTsSec = ts;
+    nextTs(mac) {
+        // Always later than the device's last one, also for several commands within a second.
+        const ts = Math.max(nowSec(), (this.lastSentTsSec.get(mac) ?? 0) + 1);
+        this.lastSentTsSec.set(mac, ts);
         return ts;
     }
     buildBaseMsg(device, action) {
@@ -424,15 +436,12 @@ class CieloApi extends events_1.EventEmitter {
             fw_version: device.fwVersion,
             deviceTypeVersion: device.deviceTypeVersion,
             mid: 'WEB',
-            // Hardcoded to 0 rather than echoing device.connectionSource (which is
-            // 1 for this device). Confirmed via direct testing: connection_source:1
-            // gets accepted with no error but never relayed to the physical unit
-            // (no "exe" ack, no device change); connection_source:0 gets a
-            // "exe": "1" ack and the unit actually responds. Matches what the
-            // actively-maintained node-smartcielo-ws client sends.
-            connection_source: 0,
+            // The wrong one is accepted with no error but never relayed to the unit.
+            // Confirmed by direct testing: the air handler's Breez-i needs 0 (not its
+            // own connectionSource, 1); the Mini-stat needs its own (1).
+            connection_source: device.deviceType === 'BREEZ-I' ? 0 : device.connectionSource ?? 0,
             application_version: '1.4.4',
-            ts: this.nextTs(),
+            ts: this.nextTs(device.macAddress),
         };
     }
     currentActionSnapshot(device) {

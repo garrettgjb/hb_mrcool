@@ -126,11 +126,10 @@ export class ThermostatAccessory {
         .onGet(() => this.device.latestAction.power === 'on' && this.device.latestAction.mode === 'dry')
         .onSet((value, _ctx, conn) => {
           this.platform.log.info('[%s] HomeKit requested Dry Mode=%s %s', this.displayName, value, from(conn));
-          this.report(value ? 'mode' : 'power', value ? 'dry' : false, conn);
           if (value) {
-            this.cielo.setMode(this.device, 'dry');
+            this.change('mode', 'dry', conn, (d) => this.cielo.setMode(d, 'dry'));
           } else if (this.device.latestAction.mode === 'dry') {
-            this.cielo.setPower(this.device, false);
+            this.change('power', false, conn, (d) => this.cielo.setPower(d, false));
           }
         });
     } else {
@@ -197,11 +196,11 @@ export class ThermostatAccessory {
   private setActive(value: CharacteristicValue, conn?: HAPConnection): void {
     const { Characteristic } = this.platform;
     this.platform.log.info('[%s] HomeKit requested Active=%s %s', this.displayName, value, from(conn));
-    this.report('power', value === Characteristic.Active.ACTIVE, conn);
+    const on = value === Characteristic.Active.ACTIVE;
     // Cielo's actionControl always echoes the currently cached mode/temp/fan
     // alongside a power change, so turning back on naturally resumes the
     // last operating mode rather than requiring an explicit "default mode".
-    this.cielo.setPower(this.device, value === Characteristic.Active.ACTIVE);
+    this.change('power', on, conn, (d) => this.cielo.setPower(d, on));
   }
 
   // -- Mode ------------------------------------------------------------------
@@ -238,18 +237,9 @@ export class ThermostatAccessory {
   private setTargetState(value: CharacteristicValue, conn?: HAPConnection): void {
     const { Characteristic } = this.platform;
     this.platform.log.info('[%s] HomeKit requested TargetHeaterCoolerState=%s %s', this.displayName, value, from(conn));
-    this.report(
-      'mode',
-      value === Characteristic.TargetHeaterCoolerState.HEAT ? 'heat' : value === Characteristic.TargetHeaterCoolerState.COOL ? 'cool' : 'auto',
-      conn,
-    );
-    if (value === Characteristic.TargetHeaterCoolerState.HEAT) {
-      this.cielo.setMode(this.device, 'heat');
-    } else if (value === Characteristic.TargetHeaterCoolerState.COOL) {
-      this.cielo.setMode(this.device, 'cool');
-    } else {
-      this.cielo.setMode(this.device, 'auto');
-    }
+    const mode =
+      value === Characteristic.TargetHeaterCoolerState.HEAT ? 'heat' : value === Characteristic.TargetHeaterCoolerState.COOL ? 'cool' : 'auto';
+    this.change('mode', mode, conn, (d) => this.cielo.setMode(d, mode));
   }
 
   // -- Temperature -------------------------------------------------------
@@ -280,9 +270,25 @@ export class ThermostatAccessory {
     return this.isDeviceFahrenheit() ? fahrenheitToCelsius(raw) : raw;
   }
 
-  private report(field: string, value: string | number | boolean, conn?: HAPConnection): void {
+  /**
+   * Pass a HomeKit change on: to this unit and, when it is half of a thermostat + air handler
+   * pair, to both, the thermostat first (CieloApi.linked).
+   */
+  private change(
+    field: string,
+    value: string | number | boolean,
+    conn: HAPConnection | undefined,
+    send: (device: CieloDevice) => void,
+  ): void {
+    for (const device of this.cielo.linked(this.device)) {
+      this.report(device, field, value, conn);
+      send(device);
+    }
+  }
+
+  private report(device: CieloDevice, field: string, value: string | number | boolean, conn?: HAPConnection): void {
     const ip = conn?.remoteAddress?.replace(/^::ffff:/, '');
-    this.platform.reportHomeKitCommand(this.device, field, value, ip);
+    this.platform.reportHomeKitCommand(device, field, value, ip);
   }
 
   /** Re-publish the current temperature (the room sensor sent a new reading). */
@@ -311,8 +317,7 @@ export class ThermostatAccessory {
       this.isDeviceFahrenheit() ? 'F' : 'C',
       from(conn),
     );
-    this.report('temp', deviceUnitTemp, conn);
-    this.cielo.setTemperature(this.device, deviceUnitTemp);
+    this.change('temp', deviceUnitTemp, conn, (d) => this.cielo.setTemperature(d, deviceUnitTemp));
   }
 
   // -- Fan speed -------------------------------------------------------------
@@ -326,8 +331,7 @@ export class ThermostatAccessory {
     const step = Math.min(4, Math.max(1, Math.ceil((value as number) / 25)));
     const speed = FAN_SPEED_ORDER[step - 1];
     this.platform.log.info('[%s] HomeKit requested RotationSpeed=%s -> %s %s', this.displayName, value, speed, from(conn));
-    this.report('fanspeed', speed, conn);
-    this.cielo.setFanSpeed(this.device, speed);
+    this.change('fanspeed', speed, conn, (d) => this.cielo.setFanSpeed(d, speed));
   }
 
   // -- Swing -------------------------------------------------------------
@@ -353,7 +357,7 @@ export class ThermostatAccessory {
     const { Characteristic } = this.platform;
     const swing = value === Characteristic.SwingMode.SWING_ENABLED ? 'auto' : this.swingOffValue();
     this.platform.log.info('[%s] HomeKit requested SwingMode=%s -> %s %s', this.displayName, value, swing, from(conn));
-    this.report('swing', swing, conn);
+    this.report(this.device, 'swing', swing, conn);
     this.cielo.setSwing(this.device, swing);
   }
 }

@@ -36,6 +36,8 @@ export interface CieloDevice {
     applianceId: number;
     applianceType: string;
     fwVersion: string;
+    /** BREEZ-I (dongle in the air handler), BREEZ-MAX (Mini-stat wall thermostat), ... */
+    deviceType: string;
     deviceTypeVersion: string;
     connectionSource: number;
     deviceStatus: number;
@@ -73,6 +75,13 @@ export declare class CieloApi extends EventEmitter {
     stop(): void;
     getDevice(macAddress: string): CieloDevice | undefined;
     getAllDevices(): CieloDevice[];
+    /**
+     * The devices a change to this one should go to, in order. A wall thermostat and the air
+     * handler it runs are kept on the same settings, the thermostat first: it passes its own
+     * settings on to the air handler, so it must have the new ones before that happens. Any other
+     * mix of devices (several of a kind, or no pair) is just the one asked for.
+     */
+    linked(device: CieloDevice): CieloDevice[];
     private tryPersistedTokens;
     private applyTokens;
     private persistTokens;

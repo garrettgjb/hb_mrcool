@@ -143,6 +143,15 @@ for the other one like it) that took a while to track down specifically
 If you're adding a new outgoing command type, use `rawMacAddress`, not
 `macAddress`.
 
+## Thermostat and air handler together
+
+With exactly one Breez-Max (Mini-stat) and one Breez-i on the account, a HomeKit
+change to either goes to both, the thermostat first, so they stay on the same
+settings. Swing goes only to the unit it was set on.
+
+`connection_source` differs per device: 0 for the Breez-i, the device's own
+value for the Breez-Max. The wrong one is silently dropped.
+
 ## Known limitations (v1)
 
 - Turbo, display light, and FollowMe aren't exposed as HomeKit controls yet

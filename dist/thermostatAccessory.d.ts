@@ -27,6 +27,11 @@ export declare class ThermostatAccessory {
     private isDeviceFahrenheit;
     private temperatureProps;
     private getCurrentTemperature;
+    /**
+     * Pass a HomeKit change on: to this unit and, when it is half of a thermostat + air handler
+     * pair, to both, the thermostat first (CieloApi.linked).
+     */
+    private change;
     private report;
     /** Re-publish the current temperature (the room sensor sent a new reading). */
     refreshCurrentTemperature(): void;
