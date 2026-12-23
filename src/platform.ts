@@ -132,7 +132,17 @@ export class MrCoolCieloPlatform implements DynamicPlatformPlugin {
       }
     });
 
-    await this.cielo.start();
+    // Homebridge often starts before the network is up (a nightly or host restart): keep trying,
+    // or HomeKit has no control of the units until someone restarts it.
+    for (let wait = 15; ; wait = Math.min(wait * 2, 900)) {
+      try {
+        await this.cielo.start();
+        break;
+      } catch (err) {
+        this.log.warn('Could not reach Cielo, trying again in %ss: %s', wait, err);
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+      }
+    }
 
     const devices = this.cielo.getAllDevices();
     if (devices.length === 0) {
